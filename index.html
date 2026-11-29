@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-<!-- SecurePro v2.4 — 2026-11-08 — PLUS «Agenda y seguimiento» (cuentas nuevas: solo en la demo o si el admin lo activa; las existentes lo conservan) y menú admin de equipo con botones. Antes: v2.3 2026-10-26 — BACKUP ARREGLADO (estaba en un script que no veía la base y fallaba siempre; ahora por negocio, baja el archivo y deja copia local). v2.2 — 2026-10-18 — MODO PRÁCTICA (Mi Empresa → 🎓): 8 clientes (casas, comercios, barrio cerrado), catálogo con precios estimativos, 5 presupuestos, agenda y seguimientos, todo _demo y se quita con un botón. v2.1 — 2026-07-03 — P1+P2+P3+P5 ROBUSTEZ -->
+<!-- SecurePro v2.5 — 2026-11-29 — MUESTRARIO EN VIVO: muestrario.html con el dueño arriba y un integrante del equipo abajo; lo que carga el equipo (cliente, presupuesto, agenda) le llega al dueño al instante. Solo con ?muestra=1; sin eso no cambia nada. Sin cambios en reglas. Antes: v2.4 — 2026-11-08 — PLUS «Agenda y seguimiento» (cuentas nuevas: solo en la demo o si el admin lo activa; las existentes lo conservan) y menú admin de equipo con botones. Antes: v2.3 2026-10-26 — BACKUP ARREGLADO (estaba en un script que no veía la base y fallaba siempre; ahora por negocio, baja el archivo y deja copia local). v2.2 — 2026-10-18 — MODO PRÁCTICA (Mi Empresa → 🎓): 8 clientes (casas, comercios, barrio cerrado), catálogo con precios estimativos, 5 presupuestos, agenda y seguimientos, todo _demo y se quita con un botón. v2.1 — 2026-07-03 — P1+P2+P3+P5 ROBUSTEZ -->
 <title>SecurePro</title>
 <meta name="description" content="Sistema de gestión profesional para empresas de seguridad.">
 <meta name="theme-color" content="#1d4ed8">
@@ -842,6 +842,7 @@ var __rtPWA = (function() {
     <div class="admin-header-title">⚡ Panel Admin</div>
     <div style="display:flex;align-items:center;gap:8px">
       <span class="admin-badge">SUPER USUARIO</span>
+      <a class="btn-admin-exit" href="muestrario.html" style="text-decoration:none">🖥️ Muestrario</a>
       <button class="btn-admin-exit" id="btn-admin-exit">Salir</button>
     </div>
   </div>
@@ -1136,7 +1137,24 @@ const FB={
 };
 const ADMIN_PIN="";
 
-const fbApp=initializeApp(FB);
+/* ══ MUESTRARIO (pantalla doble) ══
+   muestrario.html abre la app dos veces: arriba el dueño y abajo un integrante del equipo (?muestra=1&vista=equipo).
+   La pantalla del equipo usa una app de Firebase con otro nombre: su sesión se guarda aparte y se entra con el
+   mail del integrante sin cerrar la del dueño. Sin ?muestra=1 todo funciona igual que siempre. */
+const _MQS=new URLSearchParams(location.search);
+const MUESTRA=_MQS.get('muestra')==='1';
+const MUESTRA_EQUIPO=MUESTRA&&_MQS.get('vista')==='equipo';
+function muestraAviso(tipo,txt,extra){
+  if(!MUESTRA||parent===window)return;
+  try{parent.postMessage(Object.assign({rtMuestra:true,tipo,txt:txt||'',vista:MUESTRA_EQUIPO?'caja':'dueno'},extra||{}),location.origin);}catch(_){}
+}
+if(MUESTRA&&!MUESTRA_EQUIPO){ /* el dueño recarga cuando el equipo carga algo en la otra pantalla */
+  window.addEventListener('message',ev=>{
+    if(ev.origin!==location.origin||!ev.data||ev.data.rtShell!==true)return;
+    if(ev.data.tipo==='refrescar'&&typeof negocioId!=='undefined'&&negocioId)loadData().then(()=>showSection(currentSection)).catch(()=>{});
+  });
+}
+const fbApp=MUESTRA_EQUIPO?initializeApp(FB,'muestraEquipo'):initializeApp(FB);
 const auth=getAuth(fbApp);
 const db=getFirestore(fbApp);
 async function logError(origen, mensaje, extra) {
@@ -2020,7 +2038,7 @@ document.getElementById("save-client").addEventListener("click",async()=>{
   try{
     if(id){await updateDoc(doc(db,"clientes",id),data);clients[id]={id,...data};}
     else{const ref=await addDoc(collection(db,"clientes"),{...data,createdAt:serverTimestamp()});clients[ref.id]={id:ref.id,...data};}
-    closeModal("modal-client");toast("Cliente guardado","ok");renderClients();renderDashboard();
+    closeModal("modal-client");toast("Cliente guardado","ok");if(!id)muestraAviso('marca','Cliente nuevo');renderClients();renderDashboard();
   }catch(e){toast("Error al guardar","err");}
   btn.disabled=false;btn.textContent="Guardar cliente";
 });
@@ -2143,7 +2161,7 @@ document.getElementById("save-presup").addEventListener("click",async()=>{
   try{
     if(id){await updateDoc(doc(db,"presupuestos",id),data);presupuestos[id]={id,...data};}
     else{const ref=await addDoc(collection(db,"presupuestos"),{...data,createdAt:serverTimestamp()});presupuestos[ref.id]={id:ref.id,...data};}
-    closeModal("modal-presup");toast("Presupuesto guardado","ok");renderPresupuestos();renderDashboard();
+    closeModal("modal-presup");toast("Presupuesto guardado","ok");muestraAviso('marca','Presupuesto $'+Math.round(total).toLocaleString('es-AR')+(client?' · '+client:''));renderPresupuestos();renderDashboard();
   }catch(e){toast("Error al guardar","err");}
   btn.disabled=false;btn.textContent="Guardar presupuesto";
 });
@@ -2315,7 +2333,7 @@ document.getElementById("save-event").addEventListener("click",async()=>{
   try{
     if(id){await updateDoc(doc(db,"eventos",id),data);events[id]={id,...data};}
     else{const ref=await addDoc(collection(db,"eventos"),{...data,createdAt:serverTimestamp()});events[ref.id]={id:ref.id,...data};}
-    closeModal("modal-event");toast("Evento guardado","ok");renderCalendar();renderEvents();renderDashboard();
+    closeModal("modal-event");toast("Evento guardado","ok");muestraAviso('marca','Agenda: '+title);renderCalendar();renderEvents();renderDashboard();
   }catch(e){toast("Error al guardar","err");}
   btn.disabled=false;btn.textContent="Guardar evento";
 });
